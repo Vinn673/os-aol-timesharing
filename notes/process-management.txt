@@ -1,0 +1,33 @@
+Catatan video Anggota 2 - Process Management dan Signals
+
+1. PCB menyimpan identitas, PID, status, dan jumlah langkah kerja. Parent
+   memanggil fork. Child menyiapkan sinyal lalu berhenti dengan SIGSTOP.
+   Parent menunggu waitpid dengan WUNTRACED dan baru mencatat PROC_READY
+   setelah kernel mengonfirmasi child berhenti.
+2. pm_resume mengirim SIGCONT dan mencatat PROC_RUNNING. pm_pause mengirim
+   SIGSTOP, menunggu konfirmasi kernel, lalu mencatat PROC_STOPPED.
+3. Child mencetak satu baris setiap langkah dan keluar setelah semua langkah
+   selesai. pm_reap memanggil waitpid dengan WNOHANG supaya scheduler bisa
+   memeriksa penyelesaian tanpa menunggu. Nilai baliknya 1 jika selesai,
+   0 jika masih hidup, dan -1 jika ada kesalahan.
+4. Untuk cleanup, parent mengirim SIGTERM lalu SIGCONT. SIGCONT membangunkan
+   child yang berhenti supaya SIGTERM dapat diproses. waitpid memungut status
+   keluar agar child tidak menjadi zombie. PCB lalu menyimpan PID 0 dan
+   PROC_FINISHED.
+5. Program uji menangani Ctrl+C di parent. Handler hanya mengubah flag
+   volatile sig_atomic_t. Alur utama melihat flag lalu memanggil cleanup.
+   Child mengabaikan SIGINT sehingga terminasi dikelola oleh parent.
+6. Demo: bandingkan uji normal dengan uji SIGINT. Keduanya harus mencetak
+   ECHILD setelah cleanup. Gunakan ps untuk memeriksa PID yang dicetak.
+
+Integrasi Anggota 3
+- Tangani SIGINT sebelum memanggil pm_spawn. Panggil pm_cleanup_all dari
+  alur utama saat selesai, menerima SIGINT, atau terjadi error.
+- Gunakan satu PCB per child dan perbarui work_done dari scheduler. Isi
+  work_total dengan jumlah langkah positif. Setiap langkah child menunggu
+  sekitar satu detik, sehingga jumlah langkah bukan pengukur waktu CPU.
+- Panggil API di alur utama. Untuk SIGCHLD, biarkan disposition default
+  dan serahkan waitpid untuk child milik modul kepada procmgr.
+- Untuk pm_resume dan pm_pause, ESRCH berarti child sudah tiada. PCB
+  yang dipungut memiliki PID 0, jadi simpan PID awal jika diperlukan
+  untuk log atau verifikasi ps.
